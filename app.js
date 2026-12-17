@@ -1,7 +1,8 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'sifir_ceria_records_v1';
+  const STORAGE_KEY_V1 = 'sifir_ceria_records_v1';
+  const STORAGE_KEY = 'sifir_ceria_records_v2';
   const SPEED_DURATION_SEC = 60;
   const WORKSHEET_COUNT = 12;
 
@@ -44,9 +45,10 @@
     timerId: null,
     elapsedSec: 0,
     remainingSec: SPEED_DURATION_SEC,
-    trophyTab: 'worksheet',
+    trophyTab: 'top10',
+    pendingSifir: null,
     resetConfirmArmed: false,
-    records: loadRecords()
+    store: loadStore()
   };
 
   // --- DOM Cache ---
@@ -55,6 +57,8 @@
     gameScreen: document.getElementById('game-screen'),
     resultScreen: document.getElementById('result-screen'),
     homeBtn: document.getElementById('home-btn'),
+    playerBtn: document.getElementById('player-btn'),
+    currentPlayerName: document.getElementById('current-player-name'),
     trophyBtn: document.getElementById('trophy-btn'),
     soundBtn: document.getElementById('sound-btn'),
     soundIcon: document.getElementById('sound-icon'),
@@ -105,16 +109,28 @@
     reviewList: document.getElementById('review-list'),
     playAgainBtn: document.getElementById('play-again-btn'),
     nextSifirBtn: document.getElementById('next-sifir-btn'),
+    resultTop10Btn: document.getElementById('result-top10-btn'),
     backHomeBtn: document.getElementById('back-home-btn'),
 
     trophyModal: document.getElementById('trophy-modal'),
     closeTrophyBtn: document.getElementById('close-trophy-btn'),
+    modalPlayerSub: document.getElementById('modal-player-sub'),
     modalStars: document.getElementById('modal-stars'),
     modalGames: document.getElementById('modal-games'),
     modalStreak: document.getElementById('modal-streak'),
     tabBtns: document.querySelectorAll('.tab-btn'),
     trophyTableWrap: document.getElementById('trophy-table-wrap'),
+    leaderboardWrap: document.getElementById('leaderboard-wrap'),
     resetScoresBtn: document.getElementById('reset-scores-btn'),
+
+    playerModal: document.getElementById('player-modal'),
+    closePlayerBtn: document.getElementById('close-player-btn'),
+    playerForm: document.getElementById('player-form'),
+    playerNameInput: document.getElementById('player-name-input'),
+    playerError: document.getElementById('player-error'),
+    savedPlayersSection: document.getElementById('saved-players-section'),
+    savedPlayersList: document.getElementById('saved-players-list'),
+
     confettiCanvas: document.getElementById('confetti-canvas')
   };
 
@@ -171,38 +187,101 @@
   }
 
   // --- Persistence ---
-  function defaultRecords() {
+  function defaultPlayer(name) {
     return {
+      name,
       totalStars: 0,
       gamesPlayed: 0,
       bestStreak: 0,
+      fastestTimeSec: null,
       worksheet: {},
       speed: {}
     };
   }
 
-  function loadRecords() {
+  function defaultStore() {
+    return {
+      currentPlayerKey: null,
+      players: {}
+    };
+  }
+
+  function normalizePlayerKey(name) {
+    return name.trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function loadStore() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultRecords();
-      const parsed = JSON.parse(raw);
-      return {
-        ...defaultRecords(),
-        ...parsed,
-        worksheet: parsed.worksheet || {},
-        speed: parsed.speed || {}
-      };
+      const rawV2 = localStorage.getItem(STORAGE_KEY);
+      if (rawV2) {
+        const parsed = JSON.parse(rawV2);
+        return {
+          currentPlayerKey: parsed.currentPlayerKey || null,
+          players: parsed.players || {}
+        };
+      }
+      // Migrate existing v1 data if present
+      const rawV1 = localStorage.getItem(STORAGE_KEY_V1);
+      if (rawV1) {
+        const v1 = JSON.parse(rawV1);
+        if (v1 && (v1.gamesPlayed > 0 || v1.totalStars > 0)) {
+          const p = defaultPlayer('Pemain 1');
+          p.totalStars = v1.totalStars || 0;
+          p.gamesPlayed = v1.gamesPlayed || 0;
+          p.bestStreak = v1.bestStreak || 0;
+          p.worksheet = v1.worksheet || {};
+          p.speed = v1.speed || {};
+          const times = Object.values(p.worksheet)
+            .filter((r) => r && r.bestScore >= 8 && typeof r.bestTimeSec === 'number')
+            .map((r) => r.bestTimeSec);
+          if (times.length > 0) p.fastestTimeSec = Math.min(...times);
+          return {
+            currentPlayerKey: null,
+            players: { 'pemain 1': p }
+          };
+        }
+      }
+      return defaultStore();
     } catch {
-      return defaultRecords();
+      return defaultStore();
     }
   }
 
-  function saveRecords() {
+  function saveStore() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.records));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.store));
     } catch {
       // Ignore storage quota issues gracefully
     }
+  }
+
+  function getActivePlayer() {
+    const key = state.store.currentPlayerKey;
+    if (!key) return null;
+    return state.store.players[key] || null;
+  }
+
+  function registerOrSelectPlayer(rawName) {
+    const cleanName = rawName.trim().replace(/\s+/g, ' ');
+    if (!cleanName) return null;
+    const key = normalizePlayerKey(cleanName);
+    if (!state.store.players[key]) {
+      state.store.players[key] = defaultPlayer(cleanName);
+    } else {
+      state.store.players[key].name = cleanName;
+    }
+    state.store.currentPlayerKey = key;
+    saveStore();
+    return state.store.players[key];
   }
 
   // --- Helpers ---
@@ -278,14 +357,30 @@
   }
 
   function getBestLabel(sifirKey, mode) {
+    const player = getActivePlayer();
+    if (!player) return 'Belum cuba';
     if (mode === 'worksheet') {
-      const rec = state.records.worksheet[sifirKey];
+      const rec = player.worksheet[sifirKey];
       if (!rec) return 'Belum cuba';
       return `${rec.bestScore}/12 • ${formatTime(rec.bestTimeSec)}`;
     }
-    const rec = state.records.speed[sifirKey];
+    const rec = player.speed[sifirKey];
     if (!rec) return 'Belum cuba';
     return `${rec.bestScore} Betul`;
+  }
+
+  function updateHomeSpeech() {
+    const player = getActivePlayer();
+    const safeName = player ? escapeHtml(player.name) : '';
+    if (!player) {
+      el.homeSpeech.innerHTML = 'Hai! Sila daftar nama dahulu, kemudian pilih sifir dan isi petak kosong <strong>[ ? ]</strong>!';
+      return;
+    }
+    if (state.mode === 'worksheet') {
+      el.homeSpeech.innerHTML = `Hai <strong>${safeName}</strong>! Pilih sifir dan isi petak kosong <strong>[ ? ]</strong>!`;
+    } else {
+      el.homeSpeech.innerHTML = `Hai <strong>${safeName}</strong>! Pilih sifir dan jawab sebanyak mungkin dalam <strong>60 saat</strong>!`;
+    }
   }
 
   // --- Screen Navigation ---
@@ -298,16 +393,19 @@
 
   // --- Render Home ---
   function renderHome() {
-    el.totalStars.textContent = String(state.records.totalStars);
+    const player = getActivePlayer();
+    el.currentPlayerName.textContent = player ? player.name : 'Daftar Nama';
+    el.totalStars.textContent = String(player ? player.totalStars : 0);
     el.mixedBest.textContent = `Rekod: ${getBestLabel('mixed', state.mode)}`;
+    updateHomeSpeech();
 
     el.sifirGrid.innerHTML = '';
     for (let n = 1; n <= 12; n++) {
       const key = String(n);
       const pal = TILE_PALETTE[n - 1];
-      const rec = state.mode === 'worksheet'
-        ? state.records.worksheet[key]
-        : state.records.speed[key];
+      const rec = player
+        ? (state.mode === 'worksheet' ? player.worksheet[key] : player.speed[key])
+        : null;
       const isCrown = state.mode === 'worksheet'
         ? rec && rec.bestScore === 12
         : rec && rec.bestScore >= 10;
@@ -344,6 +442,11 @@
   }
 
   function startGame(sifirKey) {
+    if (!getActivePlayer()) {
+      state.pendingSifir = sifirKey;
+      openPlayerModal();
+      return;
+    }
     stopTimer();
     state.selectedSifir = sifirKey;
     state.currentIndex = 0;
@@ -601,39 +704,47 @@
   function finishGame() {
     state.isLocked = true;
     const key = state.selectedSifir;
-    const rec = state.records;
-    rec.gamesPlayed += 1;
-    rec.bestStreak = Math.max(rec.bestStreak, state.maxRoundStreak);
+    const player = getActivePlayer();
+    if (!player) return;
+
+    player.gamesPlayed += 1;
+    player.bestStreak = Math.max(player.bestStreak, state.maxRoundStreak);
 
     let isNewRecord = false;
     let earnedStars = 1;
 
     if (state.mode === 'worksheet') {
-      const prev = rec.worksheet[key];
+      const prev = player.worksheet[key];
       if (
         !prev ||
         state.score > prev.bestScore ||
         (state.score === prev.bestScore && state.elapsedSec < prev.bestTimeSec)
       ) {
-        rec.worksheet[key] = {
+        player.worksheet[key] = {
           bestScore: state.score,
           bestTimeSec: state.elapsedSec
         };
         isNewRecord = true;
       }
+      if (state.score >= 8) {
+        player.fastestTimeSec =
+          player.fastestTimeSec === null
+            ? state.elapsedSec
+            : Math.min(player.fastestTimeSec, state.elapsedSec);
+      }
       earnedStars = state.score === 12 ? 3 : state.score >= 8 ? 2 : 1;
     } else {
-      const prev = rec.speed[key];
+      const prev = player.speed[key];
       if (!prev || state.score > prev.bestScore) {
-        rec.speed[key] = { bestScore: state.score };
+        player.speed[key] = { bestScore: state.score };
         isNewRecord = state.score > 0;
       }
       earnedStars = state.score >= 15 ? 3 : state.score >= 8 ? 2 : 1;
     }
 
-    rec.totalStars += earnedStars;
-    saveRecords();
-    el.totalStars.textContent = String(rec.totalStars);
+    player.totalStars += earnedStars;
+    saveStore();
+    el.totalStars.textContent = String(player.totalStars);
 
     // Populate Result Screen
     const sifirName = key === 'mixed' ? 'Sifir Campur (1–12)' : `Sifir ${key}`;
@@ -642,20 +753,20 @@
       el.resTime.textContent = formatTime(state.elapsedSec);
       if (state.score === 12) {
         el.resultEmoji.textContent = '🏆';
-        el.resultHeading.textContent = 'Sempurna 12/12! Hebat!';
+        el.resultHeading.textContent = `Sempurna 12/12, ${player.name}!`;
       } else if (state.score >= 8) {
         el.resultEmoji.textContent = '🌟';
-        el.resultHeading.textContent = 'Bagus Sekali!';
+        el.resultHeading.textContent = `Bagus Sekali, ${player.name}!`;
       } else {
         el.resultEmoji.textContent = '💪';
-        el.resultHeading.textContent = 'Cubaan yang Baik!';
+        el.resultHeading.textContent = `Cubaan yang Baik, ${player.name}!`;
       }
       el.resultSubtitle.textContent = `Kamu sudah siapkan Latihan ${sifirName}!`;
     } else {
       el.resScore.textContent = `${state.score} Betul`;
       el.resTime.textContent = `${SPEED_DURATION_SEC}s`;
       el.resultEmoji.textContent = state.score >= 10 ? '🚀' : '⚡';
-      el.resultHeading.textContent = 'Masa Tamat! Syabas!';
+      el.resultHeading.textContent = `Masa Tamat, ${player.name}!`;
       el.resultSubtitle.textContent = `Cabaran 60 Saat untuk ${sifirName}`;
     }
 
@@ -740,23 +851,86 @@
     requestAnimationFrame(tick);
   }
 
-  // --- Trophy Modal ---
+  // --- Top 10 Leaderboard & Trophy Modal ---
+  function getTop10Players() {
+    return Object.entries(state.store.players)
+      .filter(([, p]) => p && p.gamesPlayed > 0)
+      .sort(([, a], [, b]) => {
+        if (b.totalStars !== a.totalStars) return b.totalStars - a.totalStars;
+        const timeA = typeof a.fastestTimeSec === 'number' ? a.fastestTimeSec : Infinity;
+        const timeB = typeof b.fastestTimeSec === 'number' ? b.fastestTimeSec : Infinity;
+        if (timeA !== timeB) return timeA - timeB;
+        if (b.bestStreak !== a.bestStreak) return b.bestStreak - a.bestStreak;
+        if (b.gamesPlayed !== a.gamesPlayed) return b.gamesPlayed - a.gamesPlayed;
+        return a.name.localeCompare(b.name);
+      })
+      .slice(0, 10);
+  }
+
+  function renderLeaderboard() {
+    const top10 = getTop10Players();
+    el.leaderboardWrap.innerHTML = '';
+
+    const note = document.createElement('p');
+    note.className = 'lb-header-note';
+    note.textContent = 'Kedudukan Top 10 berdasarkan ⭐ Bintang terbanyak & ⏱️ Masa terpantas (≥8/12)';
+    el.leaderboardWrap.appendChild(note);
+
+    if (top10.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'lb-empty';
+      empty.textContent = 'Belum ada rekod pemain lagi. Jawab satu latihan untuk masuk Carta Top 10!';
+      el.leaderboardWrap.appendChild(empty);
+      return;
+    }
+
+    const medals = ['🥇', '🥈', '🥉'];
+    top10.forEach(([pKey, p], idx) => {
+      const isMe = pKey === state.store.currentPlayerKey;
+      const rankClass = idx < 3 ? ` top-${idx + 1}` : '';
+      const meClass = isMe ? ' is-me' : '';
+      const rankDisplay = idx < 3 ? medals[idx] : `#${idx + 1}`;
+      const fastLabel = typeof p.fastestTimeSec === 'number' ? `⏱️ ${formatTime(p.fastestTimeSec)}` : '⏱️ —';
+
+      const row = document.createElement('div');
+      row.className = `lb-row${rankClass}${meClass}`;
+      row.innerHTML = `
+        <span class="lb-rank">${rankDisplay}</span>
+        <span class="lb-name">${escapeHtml(p.name)}${isMe ? '<span class="lb-me-tag">Anda</span>' : ''}</span>
+        <span class="lb-stat">⭐ ${p.totalStars}</span>
+        <span class="lb-stat lb-time">${fastLabel}</span>
+      `;
+      el.leaderboardWrap.appendChild(row);
+    });
+  }
+
   function renderTrophyModal() {
-    el.modalStars.textContent = String(state.records.totalStars);
-    el.modalGames.textContent = String(state.records.gamesPlayed);
-    el.modalStreak.textContent = String(state.records.bestStreak);
+    const player = getActivePlayer();
+    el.modalPlayerSub.textContent = player ? `Pemain Aktif: ${player.name}` : 'Tiada pemain aktif';
+    el.modalStars.textContent = String(player ? player.totalStars : 0);
+    el.modalGames.textContent = String(player ? player.gamesPlayed : 0);
+    el.modalStreak.textContent = String(player ? player.bestStreak : 0);
 
     el.tabBtns.forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === state.trophyTab);
     });
 
+    if (state.trophyTab === 'top10') {
+      el.trophyTableWrap.hidden = true;
+      el.leaderboardWrap.hidden = false;
+      renderLeaderboard();
+      return;
+    }
+
+    el.leaderboardWrap.hidden = true;
+    el.trophyTableWrap.hidden = false;
     el.trophyTableWrap.innerHTML = '';
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', 'mixed'];
     keys.forEach((key) => {
       const cell = document.createElement('div');
-      const rec = state.trophyTab === 'worksheet'
-        ? state.records.worksheet[key]
-        : state.records.speed[key];
+      const rec = player
+        ? (state.trophyTab === 'worksheet' ? player.worksheet[key] : player.speed[key])
+        : null;
       const mastered = state.trophyTab === 'worksheet'
         ? rec && rec.bestScore === 12
         : rec && rec.bestScore >= 10;
@@ -772,7 +946,8 @@
     });
   }
 
-  function openTrophyModal() {
+  function openTrophyModal(tabOverride) {
+    if (tabOverride) state.trophyTab = tabOverride;
     state.resetConfirmArmed = false;
     el.resetScoresBtn.textContent = '🗑️ Padam Semua Rekod';
     renderTrophyModal();
@@ -783,15 +958,65 @@
     el.trophyModal.hidden = true;
   }
 
+  // --- Player Registration Modal ---
+  function renderSavedPlayers() {
+    const entries = Object.entries(state.store.players)
+      .sort(([, a], [, b]) => b.totalStars - a.totalStars || a.name.localeCompare(b.name));
+
+    el.savedPlayersList.innerHTML = '';
+    if (entries.length === 0) {
+      el.savedPlayersSection.hidden = true;
+      return;
+    }
+
+    el.savedPlayersSection.hidden = false;
+    entries.forEach(([key, p]) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `player-chip${key === state.store.currentPlayerKey ? ' active' : ''}`;
+      chip.innerHTML = `<span>👤</span><span>${escapeHtml(p.name)}</span><span>(⭐ ${p.totalStars})</span>`;
+      chip.addEventListener('click', () => {
+        sfxTap();
+        state.store.currentPlayerKey = key;
+        saveStore();
+        finishPlayerSelection();
+      });
+      el.savedPlayersList.appendChild(chip);
+    });
+  }
+
+  function openPlayerModal() {
+    const player = getActivePlayer();
+    el.closePlayerBtn.hidden = !player;
+    el.playerError.hidden = true;
+    el.playerNameInput.value = '';
+    renderSavedPlayers();
+    el.playerModal.hidden = false;
+    setTimeout(() => el.playerNameInput.focus(), 40);
+  }
+
+  function closePlayerModal() {
+    if (!getActivePlayer()) return;
+    el.playerModal.hidden = true;
+    state.pendingSifir = null;
+  }
+
+  function finishPlayerSelection() {
+    el.playerModal.hidden = true;
+    renderHome();
+    if (state.pendingSifir) {
+      const nextSifir = state.pendingSifir;
+      state.pendingSifir = null;
+      startGame(nextSifir);
+    }
+  }
+
   // --- Event Listeners ---
   el.modeBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       sfxTap();
       state.mode = btn.dataset.mode;
       el.modeBtns.forEach((b) => b.classList.toggle('active', b === btn));
-      el.homeSpeech.innerHTML = state.mode === 'worksheet'
-        ? 'Hai! Pilih sifir dan isi 12 petak kosong <strong>[ ? ]</strong>!'
-        : 'Pantas! Jawab sebanyak mungkin dalam <strong>60 saat</strong>!';
       renderHome();
     });
   });
@@ -819,11 +1044,15 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if (!el.playerModal.hidden && e.key === 'Escape') {
+      closePlayerModal();
+      return;
+    }
     if (!el.trophyModal.hidden && e.key === 'Escape') {
       closeTrophyModal();
       return;
     }
-    if (el.gameScreen.hidden) return;
+    if (el.gameScreen.hidden || !el.playerModal.hidden || !el.trophyModal.hidden) return;
     if (e.key >= '0' && e.key <= '9') {
       e.preventDefault();
       handleDigit(e.key);
@@ -872,11 +1101,44 @@
     }
   });
 
+  el.resultTop10Btn.addEventListener('click', () => {
+    sfxTap();
+    openTrophyModal('top10');
+  });
+
   el.soundBtn.addEventListener('click', () => {
     state.soundOn = !state.soundOn;
     el.soundBtn.setAttribute('aria-pressed', String(state.soundOn));
     el.soundIcon.textContent = state.soundOn ? '🔊' : '🔇';
     if (state.soundOn) sfxTap();
+  });
+
+  el.playerBtn.addEventListener('click', () => {
+    sfxTap();
+    state.pendingSifir = null;
+    openPlayerModal();
+  });
+
+  el.closePlayerBtn.addEventListener('click', () => {
+    sfxTap();
+    closePlayerModal();
+  });
+
+  el.playerModal.addEventListener('click', (e) => {
+    if (e.target === el.playerModal) closePlayerModal();
+  });
+
+  el.playerForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const entered = el.playerNameInput.value;
+    const player = registerOrSelectPlayer(entered);
+    if (!player) {
+      el.playerError.hidden = false;
+      el.playerNameInput.focus();
+      return;
+    }
+    sfxCorrect();
+    finishPlayerSelection();
   });
 
   el.trophyBtn.addEventListener('click', () => {
@@ -907,15 +1169,21 @@
       el.resetScoresBtn.textContent = '⚠️ Klik sekali lagi untuk sahkan!';
       return;
     }
-    state.records = defaultRecords();
-    saveRecords();
+    state.store = defaultStore();
+    saveStore();
+    localStorage.removeItem(STORAGE_KEY_V1);
     state.resetConfirmArmed = false;
     el.resetScoresBtn.textContent = '✅ Rekod Dipadam!';
     renderTrophyModal();
     renderHome();
+    closeTrophyModal();
+    openPlayerModal();
   });
 
   // Init
   renderHome();
   showScreen('home');
+  if (!getActivePlayer()) {
+    openPlayerModal();
+  }
 })();

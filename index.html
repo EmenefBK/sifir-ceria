@@ -32,11 +32,15 @@
       </button>
 
       <div class="top-controls">
+        <button id="player-btn" class="icon-pill player-pill" type="button" title="Daftar / Tukar Nama Pemain">
+          <span>👤</span>
+          <span id="current-player-name">Daftar Nama</span>
+        </button>
         <div class="stat-pill stars-pill" title="Jumlah Bintang">
           <span>⭐</span>
           <span id="total-stars">0</span>
         </div>
-        <button id="trophy-btn" class="icon-pill" type="button" title="Rekod Terbaik">
+        <button id="trophy-btn" class="icon-pill" type="button" title="Rekod &amp; Carta Top 10">
           <span>🏆</span>
           <span class="btn-label">Rekod</span>
         </button>
@@ -237,6 +241,9 @@
           <button id="next-sifir-btn" class="big-cta secondary-cta" type="button">
             ➡️ Sifir Seterusnya
           </button>
+          <button id="result-top10-btn" class="big-cta purple-cta" type="button">
+            🏅 Carta Top 10
+          </button>
           <button id="back-home-btn" class="big-cta ghost-cta" type="button">
             🏠 Pilih Sifir Lain
           </button>
@@ -246,17 +253,20 @@
     </main>
   </div>
 
-  <!-- MODAL: BEST SCORE TRACKER (REKOD TERBAIK) -->
+  <!-- MODAL: BEST SCORE TRACKER & TOP 10 RANKING -->
   <div id="trophy-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="trophy-modal-title">
     <div class="modal-card">
       <div class="modal-head">
-        <h2 id="trophy-modal-title">🏆 Papan Rekod Terbaik</h2>
+        <div>
+          <h2 id="trophy-modal-title">🏆 Rekod &amp; Carta Top 10</h2>
+          <p class="modal-player-sub" id="modal-player-sub">Pemain: —</p>
+        </div>
         <button id="close-trophy-btn" class="close-modal-btn" type="button" aria-label="Tutup">✕</button>
       </div>
 
       <div class="trophy-summary">
         <div class="summary-chip">
-          <span>⭐ Jumlah Bintang</span>
+          <span>⭐ Bintang Saya</span>
           <strong id="modal-stars">0</strong>
         </div>
         <div class="summary-chip">
@@ -270,7 +280,8 @@
       </div>
 
       <div class="modal-tabs" role="tablist">
-        <button class="tab-btn active" data-tab="worksheet" type="button">📝 Latihan 12 Soalan</button>
+        <button class="tab-btn active" data-tab="top10" type="button">🏅 Top 10 Pemain</button>
+        <button class="tab-btn" data-tab="worksheet" type="button">📝 Latihan 12 Soalan</button>
         <button class="tab-btn" data-tab="speed" type="button">⏱️ Cabaran 60 Saat</button>
       </div>
 
@@ -278,8 +289,47 @@
         <!-- Populated dynamically -->
       </div>
 
+      <div id="leaderboard-wrap" class="leaderboard-wrap" hidden>
+        <!-- Populated dynamically with Top 10 players -->
+      </div>
+
       <div class="modal-foot">
         <button id="reset-scores-btn" class="reset-btn" type="button">🗑️ Padam Semua Rekod</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PLAYER REGISTRATION -->
+  <div id="player-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="player-modal-title">
+    <div class="modal-card player-modal-card">
+      <div class="modal-head">
+        <h2 id="player-modal-title">👋 Daftar Nama Pemain</h2>
+        <button id="close-player-btn" class="close-modal-btn" type="button" aria-label="Tutup" hidden>✕</button>
+      </div>
+
+      <p class="player-modal-desc">
+        Masukkan nama kamu sebelum mula menjawab supaya markah, bintang &amp; kedudukan Top 10 kamu direkodkan!
+      </p>
+
+      <form id="player-form" class="player-form" novalidate>
+        <label class="sr-only" for="player-name-input">Nama Pemain</label>
+        <input
+          id="player-name-input"
+          class="player-input"
+          type="text"
+          maxlength="20"
+          autocomplete="off"
+          placeholder="Contoh: Aisyah, Adam..."
+        />
+        <button type="submit" class="big-cta primary-cta player-submit-btn">
+          Simpan &amp; Mula! 🚀
+        </button>
+      </form>
+      <p id="player-error" class="player-error" hidden>Sila masukkan nama kamu dahulu!</p>
+
+      <div id="saved-players-section" class="saved-players-section" hidden>
+        <h3>Atau pilih nama pemain sedia ada:</h3>
+        <div id="saved-players-list" class="saved-players-list"></div>
       </div>
     </div>
   </div>
