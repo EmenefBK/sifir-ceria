@@ -1223,6 +1223,44 @@ body {
   text-align: center;
 }
 
+.lb-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: #f1f5f9;
+  border: 2px solid #cbd5e1;
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.lb-status-bar.global {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+.lb-status-bar.local {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.lb-refresh-btn {
+  border: 2px solid #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.82rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
 .lb-row {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) auto auto;

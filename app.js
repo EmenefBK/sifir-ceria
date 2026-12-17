@@ -186,9 +186,17 @@
     notes.forEach((n, idx) => playTone(n, 0.22, 'triangle', idx * 0.1, 0.16));
   }
 
-  // --- Persistence ---
+  // --- Persistence & Cloud Sync ---
+  function makePlayerId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID();
+    }
+    return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  }
+
   function defaultPlayer(name) {
     return {
+      playerId: makePlayerId(),
       name,
       totalStars: 0,
       gamesPlayed: 0,
@@ -224,9 +232,13 @@
       const rawV2 = localStorage.getItem(STORAGE_KEY);
       if (rawV2) {
         const parsed = JSON.parse(rawV2);
+        const players = parsed.players || {};
+        Object.values(players).forEach((p) => {
+          if (p && !p.playerId) p.playerId = makePlayerId();
+        });
         return {
           currentPlayerKey: parsed.currentPlayerKey || null,
-          players: parsed.players || {}
+          players
         };
       }
       // Migrate existing v1 data if present
@@ -278,10 +290,71 @@
       state.store.players[key] = defaultPlayer(cleanName);
     } else {
       state.store.players[key].name = cleanName;
+      if (!state.store.players[key].playerId) {
+        state.store.players[key].playerId = makePlayerId();
+      }
     }
     state.store.currentPlayerKey = key;
     saveStore();
     return state.store.players[key];
+  }
+
+  function getCloudConfig() {
+    const cfg = window.SIFIR_CONFIG;
+    if (!cfg || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) return null;
+    const url = String(cfg.SUPABASE_URL).trim().replace(/\/+$/, '');
+    const key = String(cfg.SUPABASE_ANON_KEY).trim();
+    if (!url || !key) return null;
+    return { url, key };
+  }
+
+  function buildSupabaseHeaders(apiKey, extra = {}) {
+    const headers = { apikey: apiKey, ...extra };
+    if (apiKey.startsWith('eyJ')) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+    return headers;
+  }
+
+  let pendingSyncPromise = null;
+
+  async function syncScoreToCloud(player, starsEarned, roundFastestTimeSec) {
+    const cfg = getCloudConfig();
+    if (!cfg || !player) return false;
+    try {
+      const res = await fetch(`${cfg.url}/rest/v1/rpc/submit_sifir_score`, {
+        method: 'POST',
+        headers: buildSupabaseHeaders(cfg.key, {
+          'Content-Type': 'application/json'
+        }),
+        body: JSON.stringify({
+          p_player_id: player.playerId,
+          p_name: player.name,
+          p_stars_earned: starsEarned,
+          p_streak: state.maxRoundStreak,
+          p_fastest_time_sec: roundFastestTimeSec
+        })
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function fetchCloudTop10() {
+    const cfg = getCloudConfig();
+    if (!cfg) return null;
+    const endpoint =
+      `${cfg.url}/rest/v1/sifir_leaderboard` +
+      '?select=player_id,name,total_stars,fastest_time_sec,best_streak,games_played' +
+      '&games_played=gt.0' +
+      '&order=total_stars.desc,fastest_time_sec.asc.nullslast,best_streak.desc,games_played.desc' +
+      '&limit=10';
+    const res = await fetch(endpoint, {
+      headers: buildSupabaseHeaders(cfg.key)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
   }
 
   // --- Helpers ---
@@ -712,6 +785,7 @@
 
     let isNewRecord = false;
     let earnedStars = 1;
+    let roundFastestTimeSec = null;
 
     if (state.mode === 'worksheet') {
       const prev = player.worksheet[key];
@@ -727,6 +801,7 @@
         isNewRecord = true;
       }
       if (state.score >= 8) {
+        roundFastestTimeSec = state.elapsedSec;
         player.fastestTimeSec =
           player.fastestTimeSec === null
             ? state.elapsedSec
@@ -745,6 +820,7 @@
     player.totalStars += earnedStars;
     saveStore();
     el.totalStars.textContent = String(player.totalStars);
+    pendingSyncPromise = syncScoreToCloud(player, earnedStars, roundFastestTimeSec);
 
     // Populate Result Screen
     const sifirName = key === 'mixed' ? 'Sifir Campur (1–12)' : `Sifir ${key}`;
@@ -852,7 +928,7 @@
   }
 
   // --- Top 10 Leaderboard & Trophy Modal ---
-  function getTop10Players() {
+  function getLocalTop10Players() {
     return Object.entries(state.store.players)
       .filter(([, p]) => p && p.gamesPlayed > 0)
       .sort(([, a], [, b]) => {
@@ -864,19 +940,44 @@
         if (b.gamesPlayed !== a.gamesPlayed) return b.gamesPlayed - a.gamesPlayed;
         return a.name.localeCompare(b.name);
       })
-      .slice(0, 10);
+      .slice(0, 10)
+      .map(([pKey, p]) => ({
+        player_id: p.playerId || pKey,
+        localKey: pKey,
+        name: p.name,
+        total_stars: p.totalStars,
+        fastest_time_sec: p.fastestTimeSec
+      }));
   }
 
-  function renderLeaderboard() {
-    const top10 = getTop10Players();
+  function renderLeaderboardRows(rows, statusKind, statusText, showRefresh) {
     el.leaderboardWrap.innerHTML = '';
+
+    const statusBar = document.createElement('div');
+    statusBar.className = `lb-status-bar ${statusKind}`;
+    const statusLabel = document.createElement('span');
+    statusLabel.textContent = statusText;
+    statusBar.appendChild(statusLabel);
+
+    if (showRefresh) {
+      const refreshBtn = document.createElement('button');
+      refreshBtn.type = 'button';
+      refreshBtn.className = 'lb-refresh-btn';
+      refreshBtn.textContent = '🔄 Muat Semula';
+      refreshBtn.addEventListener('click', () => {
+        sfxTap();
+        renderLeaderboard();
+      });
+      statusBar.appendChild(refreshBtn);
+    }
+    el.leaderboardWrap.appendChild(statusBar);
 
     const note = document.createElement('p');
     note.className = 'lb-header-note';
     note.textContent = 'Kedudukan Top 10 berdasarkan ⭐ Bintang terbanyak & ⏱️ Masa terpantas (≥8/12)';
     el.leaderboardWrap.appendChild(note);
 
-    if (top10.length === 0) {
+    if (rows.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'lb-empty';
       empty.textContent = 'Belum ada rekod pemain lagi. Jawab satu latihan untuk masuk Carta Top 10!';
@@ -884,24 +985,67 @@
       return;
     }
 
+    const activePlayer = getActivePlayer();
     const medals = ['🥇', '🥈', '🥉'];
-    top10.forEach(([pKey, p], idx) => {
-      const isMe = pKey === state.store.currentPlayerKey;
+    rows.slice(0, 10).forEach((p, idx) => {
+      const isMe = activePlayer
+        ? (p.player_id && p.player_id === activePlayer.playerId) ||
+          (p.localKey && p.localKey === state.store.currentPlayerKey)
+        : false;
       const rankClass = idx < 3 ? ` top-${idx + 1}` : '';
       const meClass = isMe ? ' is-me' : '';
       const rankDisplay = idx < 3 ? medals[idx] : `#${idx + 1}`;
-      const fastLabel = typeof p.fastestTimeSec === 'number' ? `⏱️ ${formatTime(p.fastestTimeSec)}` : '⏱️ —';
+      const fastLabel = typeof p.fastest_time_sec === 'number' ? `⏱️ ${formatTime(p.fastest_time_sec)}` : '⏱️ —';
 
       const row = document.createElement('div');
       row.className = `lb-row${rankClass}${meClass}`;
       row.innerHTML = `
         <span class="lb-rank">${rankDisplay}</span>
         <span class="lb-name">${escapeHtml(p.name)}${isMe ? '<span class="lb-me-tag">Anda</span>' : ''}</span>
-        <span class="lb-stat">⭐ ${p.totalStars}</span>
+        <span class="lb-stat">⭐ ${p.total_stars}</span>
         <span class="lb-stat lb-time">${fastLabel}</span>
       `;
       el.leaderboardWrap.appendChild(row);
     });
+  }
+
+  let leaderboardRenderNonce = 0;
+
+  async function renderLeaderboard() {
+    const nonce = ++leaderboardRenderNonce;
+    const cfg = getCloudConfig();
+    if (!cfg) {
+      renderLeaderboardRows(
+        getLocalTop10Players(),
+        'local',
+        '📱 Mod Tempatan (Peranti ini sahaja — isi config.js untuk Global)',
+        false
+      );
+      return;
+    }
+
+    el.leaderboardWrap.innerHTML = '<div class="lb-empty">⏳ Memuatkan Carta Top 10 Global...</div>';
+    try {
+      if (pendingSyncPromise) {
+        await pendingSyncPromise;
+      }
+      const cloudRows = await fetchCloudTop10();
+      if (nonce !== leaderboardRenderNonce) return;
+      renderLeaderboardRows(
+        Array.isArray(cloudRows) ? cloudRows : [],
+        'global',
+        '🌐 Carta Global (Semua Laptop, PC, Tablet & Telefon)',
+        true
+      );
+    } catch {
+      if (nonce !== leaderboardRenderNonce) return;
+      renderLeaderboardRows(
+        getLocalTop10Players(),
+        'local',
+        '⚠️ Sambungan global gagal — papar rekod peranti ini',
+        true
+      );
+    }
   }
 
   function renderTrophyModal() {
