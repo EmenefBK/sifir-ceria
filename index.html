@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sifir Ceria! — Permainan Darab 1–12</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Decorative floating background shapes -->
+  <div class="bg-decor" aria-hidden="true">
+    <span class="shape shape-1">×</span>
+    <span class="shape shape-2">★</span>
+    <span class="shape shape-3">2×3</span>
+    <span class="shape shape-4">★</span>
+    <span class="shape shape-5">=</span>
+    <span class="shape shape-6">12</span>
+  </div>
+
+  <!-- Confetti celebration canvas -->
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <button id="home-btn" class="brand-pill" type="button" title="Kembali ke Menu Utama">
+        <span class="brand-icon" aria-hidden="true">🌟</span>
+        <span class="brand-text">Sifir Ceria!</span>
+      </button>
+
+      <div class="top-controls">
+        <div class="stat-pill stars-pill" title="Jumlah Bintang">
+          <span>⭐</span>
+          <span id="total-stars">0</span>
+        </div>
+        <button id="trophy-btn" class="icon-pill" type="button" title="Rekod Terbaik">
+          <span>🏆</span>
+          <span class="btn-label">Rekod</span>
+        </button>
+        <button id="sound-btn" class="icon-pill" type="button" aria-pressed="true" title="Bunyi On/Off">
+          <span id="sound-icon">🔊</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="app-main">
+    <!-- SCREEN 1: HOME / SIFIR SELECTION -->
+    <section id="home-screen" class="screen active">
+      <section class="hero-card">
+        <div class="mascot-wrap">
+          <div class="mascot-avatar" id="home-mascot" aria-hidden="true">🦉</div>
+          <div class="speech-bubble" id="home-speech">
+            Hai! Pilih sifir dan isi petak kosong <strong>[ ? ]</strong>!
+          </div>
+        </div>
+
+        <!-- Mode Selector -->
+        <div class="mode-switch" role="group" aria-label="Pilih Mod Permainan">
+          <button class="mode-btn active" data-mode="worksheet" type="button">
+            <span>📝</span>
+            <span>Latihan 12 Soalan</span>
+            <small>Macam kertas latihan!</small>
+          </button>
+          <button class="mode-btn" data-mode="speed" type="button">
+            <span>⏱️</span>
+            <span>Cabaran 60 Saat</span>
+            <small>Jawab secepat mungkin!</small>
+          </button>
+        </div>
+
+        <!-- Blank Position Option -->
+        <div class="blank-style-row">
+          <span class="row-label">Jenis Soalan:</span>
+          <div class="pill-group" role="group" aria-label="Jenis Petak Kosong">
+            <button class="small-pill active" data-blank="random" type="button">🎲 Rawak (Campur)</button>
+            <button class="small-pill" data-blank="multiplier" type="button">🔍 Cari Nombor Tengah</button>
+            <button class="small-pill" data-blank="product" type="button">✏️ Cari Jawapan Akhir</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sifir Grid 1 - 12 + Mixed -->
+      <section class="sifir-section">
+        <div class="section-head">
+          <h2>Pilih Sifir (1 hingga 12)</h2>
+          <button id="mixed-btn" class="mixed-card" type="button">
+            <span class="mixed-emoji">🌈</span>
+            <span class="mixed-info">
+              <strong>Sifir Campur (1–12)</strong>
+              <small id="mixed-best">Rekod: Belum ada</small>
+            </span>
+            <span class="play-arrow">Mula ▶</span>
+          </button>
+        </div>
+
+        <div id="sifir-grid" class="sifir-grid" role="list">
+          <!-- Populated dynamically by app.js -->
+        </div>
+      </section>
+    </section>
+
+    <!-- SCREEN 2: GAMEPLAY -->
+    <section id="game-screen" class="screen" hidden>
+      <!-- HUD Bar -->
+      <div class="game-hud">
+        <div class="hud-badge title-badge">
+          <span id="game-title-emoji">🎯</span>
+          <span id="game-title-text">Sifir 2</span>
+        </div>
+
+        <div class="hud-metrics">
+          <div class="hud-box timer-box" id="timer-box">
+            <span class="hud-label" id="timer-label">⏱️ Masa</span>
+            <span class="hud-value" id="timer-display">0:00</span>
+          </div>
+
+          <div class="hud-box score-box">
+            <span class="hud-label">⭐ Markah</span>
+            <span class="hud-value" id="score-display">0/12</span>
+          </div>
+
+          <div class="hud-box best-box">
+            <span class="hud-label">🏆 Terbaik</span>
+            <span class="hud-value" id="hud-best-display">—</span>
+          </div>
+        </div>
+
+        <button id="quit-btn" class="quit-btn" type="button" title="Tukar Sifir">
+          ✕ Menu
+        </button>
+      </div>
+
+      <!-- Countdown progress bar (shown in 60s speed mode) -->
+      <div id="speed-bar-wrap" class="speed-bar-wrap" role="progressbar" aria-label="Baki masa cabaran" aria-valuemin="0" aria-valuemax="60" aria-valuenow="60" hidden>
+        <div id="speed-bar-fill" class="speed-bar-fill"></div>
+      </div>
+
+      <!-- Main Play Layout: Active Question + Worksheet Mini-Sheet -->
+      <div class="play-layout">
+        <!-- Left/Center: Interactive Equation & Kid Numpad -->
+        <section class="question-stage">
+          <div class="stage-top">
+            <span class="question-number-pill" id="question-badge">Soalan 1 / 12</span>
+            <span class="streak-pill" id="streak-pill" hidden>🔥 Siri: <strong id="streak-count">0</strong></span>
+          </div>
+
+          <!-- Equation Card (Worksheet Fill-in-the-Blank Style) -->
+          <div class="equation-card" id="equation-card">
+            <div class="eq-index" id="eq-index">(1)</div>
+            <div class="eq-parts" aria-live="polite">
+              <span class="eq-slot" id="slot-a">2</span>
+              <span class="eq-op">×</span>
+              <span class="eq-slot" id="slot-b">?</span>
+              <span class="eq-op">=</span>
+              <span class="eq-slot" id="slot-c">8</span>
+            </div>
+          </div>
+
+          <!-- Feedback banner -->
+          <div class="feedback-banner" id="feedback-banner" aria-live="polite">
+            <span id="feedback-emoji">🦉</span>
+            <span id="feedback-text">Taip jawapan dalam petak kuning!</span>
+          </div>
+
+          <!-- Tactile Number Pad -->
+          <div class="numpad-wrap" role="group" aria-label="Pad Nombor">
+            <div class="numpad-grid">
+              <button class="num-btn" data-key="1" type="button">1</button>
+              <button class="num-btn" data-key="2" type="button">2</button>
+              <button class="num-btn" data-key="3" type="button">3</button>
+              <button class="num-btn" data-key="4" type="button">4</button>
+              <button class="num-btn" data-key="5" type="button">5</button>
+              <button class="num-btn" data-key="6" type="button">6</button>
+              <button class="num-btn" data-key="7" type="button">7</button>
+              <button class="num-btn" data-key="8" type="button">8</button>
+              <button class="num-btn" data-key="9" type="button">9</button>
+              <button class="num-btn action-clear" data-key="backspace" type="button" title="Padam">⌫</button>
+              <button class="num-btn" data-key="0" type="button">0</button>
+              <button class="num-btn action-submit" id="submit-btn" data-key="enter" type="button">Semak ✓</button>
+            </div>
+            <p class="keyboard-hint">Tip: Boleh guna papan kekunci (0–9 &amp; Enter) juga!</p>
+          </div>
+        </section>
+
+        <!-- Right: Live Worksheet Tracker (mirrors the picture!) -->
+        <aside class="worksheet-panel" aria-label="Kertas Latihan">
+          <div class="worksheet-header">
+            <h3 id="worksheet-title">LATIHAN: SIFIR 2</h3>
+            <span class="worksheet-markah" id="worksheet-markah">Markah: 0/12</span>
+          </div>
+          <ol id="worksheet-list" class="worksheet-list">
+            <!-- Populated dynamically with (1) to (12) fill-in-the-blank rows -->
+          </ol>
+        </aside>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: RESULTS -->
+    <section id="result-screen" class="screen" hidden>
+      <section class="result-card">
+        <div class="result-burst" id="result-emoji" aria-hidden="true">🎉</div>
+        <h2 id="result-heading">Syabas! Hebat Sekali!</h2>
+        <p id="result-subtitle">Kamu berjaya habiskan Latihan Sifir 2!</p>
+
+        <div id="new-record-badge" class="new-record-badge" hidden>
+          🏆 REKOD TERBAIK BARU! 🏆
+        </div>
+
+        <div class="result-stats">
+          <div class="res-stat">
+            <span class="res-label">Markah</span>
+            <span class="res-val" id="res-score">12/12</span>
+          </div>
+          <div class="res-stat">
+            <span class="res-label">Masa</span>
+            <span class="res-val" id="res-time">0:25</span>
+          </div>
+          <div class="res-stat">
+            <span class="res-label">Bintang</span>
+            <span class="res-val" id="res-stars">+3 ⭐</span>
+          </div>
+        </div>
+
+        <!-- Review mistakes if any -->
+        <div id="review-section" class="review-section" hidden>
+          <h3>💡 Jom Ulangkaji Soalan Ini:</h3>
+          <ul id="review-list" class="review-list"></ul>
+        </div>
+
+        <div class="result-actions">
+          <button id="play-again-btn" class="big-cta primary-cta" type="button">
+            🔄 Main Lagi
+          </button>
+          <button id="next-sifir-btn" class="big-cta secondary-cta" type="button">
+            ➡️ Sifir Seterusnya
+          </button>
+          <button id="back-home-btn" class="big-cta ghost-cta" type="button">
+            🏠 Pilih Sifir Lain
+          </button>
+        </div>
+      </section>
+    </section>
+    </main>
+  </div>
+
+  <!-- MODAL: BEST SCORE TRACKER (REKOD TERBAIK) -->
+  <div id="trophy-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="trophy-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="trophy-modal-title">🏆 Papan Rekod Terbaik</h2>
+        <button id="close-trophy-btn" class="close-modal-btn" type="button" aria-label="Tutup">✕</button>
+      </div>
+
+      <div class="trophy-summary">
+        <div class="summary-chip">
+          <span>⭐ Jumlah Bintang</span>
+          <strong id="modal-stars">0</strong>
+        </div>
+        <div class="summary-chip">
+          <span>🎮 Jumlah Main</span>
+          <strong id="modal-games">0</strong>
+        </div>
+        <div class="summary-chip">
+          <span>🔥 Siri Terbaik</span>
+          <strong id="modal-streak">0</strong>
+        </div>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="worksheet" type="button">📝 Latihan 12 Soalan</button>
+        <button class="tab-btn" data-tab="speed" type="button">⏱️ Cabaran 60 Saat</button>
+      </div>
+
+      <div id="trophy-table-wrap" class="trophy-grid">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="modal-foot">
+        <button id="reset-scores-btn" class="reset-btn" type="button">🗑️ Padam Semua Rekod</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
